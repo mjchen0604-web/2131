@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MJ3GC 用户中心</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 20px;
+      background-color: #f3f4f6;
+      color: #1f2937;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 24px;
+      color: #0f172a;
+    }
+
+    .btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    .btn.secondary {
+      background: #64748b;
+    }
+
+    .btn.danger {
+      background: #dc2626;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: #6b7280;
+      margin-bottom: 6px;
+    }
+
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 14px;
+      background: #f8fafc;
+      box-sizing: border-box;
+    }
+
+    .status {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+
+    .status.success {
+      background: #dcfce7;
+      color: #166534;
+      border: 1px solid #86efac;
+    }
+
+    .status.error {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+    }
+
+    .status.info {
+      background: #e0f2fe;
+      color: #0c4a6e;
+      border: 1px solid #bae6fd;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    .log-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 14px;
+      height: 320px;
+      overflow-y: auto;
+      font-family: "Courier New", monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+
+    .hint {
+      color: #64748b;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      background: #eef2ff;
+      color: #4338ca;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="portalLogin" class="card">
+    <div class="header">
+      <h1>MJ3GC 用户中心</h1>
+    </div>
+    <p>使用 API Key 登录用户中心。</p>
+    <div class="grid">
+      <div class="field" style="grid-column: 1 / -1;">
+        <label for="portalApiKey">API Key</label>
+        <input type="password" id="portalApiKey" placeholder="请输入 API Key" />
+      </div>
+    </div>
+    <div class="top-actions" style="margin-top: 12px;">
+      <button class="btn" onclick="portalLogin()">登录</button>
+    </div>
+    <div id="portalLoginStatus" class="status info hidden"></div>
+  </div>
+
+  <div id="portalMain" class="hidden">
+    <div class="header">
+      <h1>MJ3GC 用户中心</h1>
+      <div class="top-actions">
+        <span id="portalKeyTag" class="tag"></span>
+        <button class="btn secondary" onclick="portalRefresh()">刷新</button>
+        <button class="btn danger" onclick="portalLogout()">退出</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>账户概览</h3>
+      <div class="grid" id="portalUsageGrid"></div>
+    </div>
+
+    <div class="card">
+      <h3>接口接入信息</h3>
+      <div class="grid">
+        <div class="field">
+          <label>OpenAI 兼容 Base URL</label>
+          <input type="text" id="portalOpenaiBase" readonly />
+        </div>
+        <div class="field">
+          <label>请求头（Authorization）</label>
+          <input type="text" id="portalAuthHeader" readonly />
+        </div>
+      </div>
+      <div class="hint">示例：Authorization: Bearer 你的 API Key</div>
+    </div>
+
+    <div class="card">
+      <div class="header" style="margin-bottom: 10px;">
+        <h3 style="margin: 0;">调用日志</h3>
+        <div class="top-actions">
+          <label style="display: flex; align-items: center; gap: 6px; font-size: 12px;">
+            <input type="checkbox" id="portalLogAuto" checked />
+            自动刷新
+          </label>
+          <button class="btn secondary" onclick="portalLoadLogs()">手动刷新</button>
+        </div>
+      </div>
+      <div id="portalLogs" class="log-box">暂无日志</div>
+    </div>
+  </div>
+
+  <script src="./front/portal.js"></script>
+</body>
+
+</html>
