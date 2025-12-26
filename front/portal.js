@@ -91,6 +91,18 @@ function updatePortalUsage(data) {
 
   const remaining = data.remaining === null || data.remaining === undefined ? '无限制' : data.remaining;
   const total = data.total_limit > 0 ? data.total_limit : '无限制';
+  const usdQuota = data.quota_usd && data.quota_usd > 0 ? data.quota_usd : null;
+  const usdUsed = data.usd_used ?? 0;
+  const remainingUsd = data.remaining_usd ?? null;
+  const priceInput = data.price_input_per_m ?? 0;
+  const priceCached = data.price_cached_input_per_m ?? 0;
+  const priceOutput = data.price_output_per_m ?? 0;
+  const formatUsd = (value) => {
+    if (value === null || value === undefined) return '无限制';
+    const num = Number(value);
+    if (Number.isNaN(num)) return value;
+    return num.toFixed(6);
+  };
 
   grid.innerHTML = `
     <div class="field">
@@ -116,6 +128,30 @@ function updatePortalUsage(data) {
     <div class="field">
       <label>并发上限</label>
       <input type="text" value="${data.concurrency_limit || 0}" readonly />
+    </div>
+    <div class="field">
+      <label>余额额度（US$）</label>
+      <input type="text" value="${formatUsd(usdQuota)}" readonly />
+    </div>
+    <div class="field">
+      <label>已用金额（US$）</label>
+      <input type="text" value="${formatUsd(usdUsed)}" readonly />
+    </div>
+    <div class="field">
+      <label>剩余金额（US$）</label>
+      <input type="text" value="${formatUsd(remainingUsd)}" readonly />
+    </div>
+    <div class="field">
+      <label>输入价格（US$ / 1M）</label>
+      <input type="text" value="${formatUsd(priceInput)}" readonly />
+    </div>
+    <div class="field">
+      <label>缓存输入价格（US$ / 1M）</label>
+      <input type="text" value="${formatUsd(priceCached)}" readonly />
+    </div>
+    <div class="field">
+      <label>输出价格（US$ / 1M）</label>
+      <input type="text" value="${formatUsd(priceOutput)}" readonly />
     </div>
   `;
 

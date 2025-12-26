@@ -14,11 +14,15 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from config import (
     get_anti_truncation_max_attempts,
+    get_codex_api_key,
+    get_codex_base_url,
 )
 from src.utils import (
     get_available_models,
     get_base_model_from_feature_model,
+    get_base_model_name,
     is_anti_truncation_model,
+    is_codex_model,
     is_fake_streaming_model,
     authenticate_bearer,
 )
@@ -28,6 +32,7 @@ from .anti_truncation import apply_anti_truncation_to_stream
 from .api_key_manager import ApiKeyContext, get_api_key_manager
 from .credential_manager import CredentialManager
 from .gcli_chat_api import send_gemini_request
+from .httpx_client import get_streaming_post_context, safe_post_async
 from .models import ChatCompletionRequest, Model, ModelList
 from .openai_transfer import (
     _convert_usage_metadata,
@@ -51,6 +56,99 @@ async def get_credential_manager():
         credential_manager = CredentialManager()
         await credential_manager.initialize()
     return credential_manager
+
+
+def _normalize_codex_base_url(base_url: str) -> str:
+    normalized = base_url.rstrip("/")
+    if normalized.endswith("/v1"):
+        return normalized
+    return f"{normalized}/v1"
+
+
+async def forward_codex_request(
+    raw_data: dict,
+    ctx: ApiKeyContext,
+    model_name: str,
+    start_time: float,
+    key_manager: "APIKeyManager",
+    endpoint: str,
+) -> StreamingResponse | JSONResponse:
+    base_url = await get_codex_base_url()
+    if not base_url:
+        raise HTTPException(status_code=500, detail="未配置 CODEX_BASE_URL")
+
+    api_key = await get_codex_api_key()
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    request_url = f"{_normalize_codex_base_url(base_url)}/chat/completions"
+    is_streaming = bool(raw_data.get("stream"))
+    status_code = 200
+    usage: Optional[Dict[str, Any]] = None
+    error_message: Optional[str] = None
+
+    async def finalize_request():
+        latency_ms = (time.monotonic() - start_time) * 1000
+        await key_manager.release_slot(ctx)
+        await key_manager.record_request(ctx, endpoint, model_name, status_code, latency_ms, usage, error_message)
+
+    if not is_streaming:
+        try:
+            response = await safe_post_async(request_url, json=raw_data, headers=headers, timeout=60.0)
+            response_data = response.json()
+            usage = response_data.get("usage")
+            return JSONResponse(content=response_data)
+        except HTTPException as exc:
+            status_code = exc.status_code
+            error_message = str(exc.detail)
+            raise
+        except Exception as exc:
+            status_code = 500
+            error_message = str(exc)
+            raise HTTPException(status_code=500, detail="Codex 上游请求失败")
+        finally:
+            await finalize_request()
+
+    async def stream_generator():
+        nonlocal status_code, usage, error_message
+        try:
+            async with get_streaming_post_context(
+                request_url, json=raw_data, headers=headers, timeout=None
+            ) as response:
+                status_code = response.status_code
+                if status_code >= 400:
+                    error_text = await response.aread()
+                    error_message = error_text.decode(errors="ignore") if isinstance(error_text, (bytes, bytearray)) else str(error_text)
+                    raise HTTPException(status_code=status_code, detail="Codex 上游返回错误")
+
+                async for line in response.aiter_lines():
+                    if not line:
+                        continue
+                    if line.startswith("data: "):
+                        payload = line[6:]
+                        if payload.strip() == "[DONE]":
+                            yield "data: [DONE]\n\n"
+                            break
+                        try:
+                            data_obj = json.loads(payload)
+                            if isinstance(data_obj, dict) and data_obj.get("usage"):
+                                usage = data_obj.get("usage")
+                        except json.JSONDecodeError:
+                            pass
+                        yield f"{line}\n\n"
+                    else:
+                        yield f"{line}\n"
+        except HTTPException as exc:
+            error_message = str(exc.detail)
+            raise
+        except Exception as exc:
+            error_message = str(exc)
+            raise
+        finally:
+            await finalize_request()
+
+    return StreamingResponse(stream_generator(), media_type="text/event-stream")
 
 @router.get("/v1/models", response_model=ModelList)
 async def list_models():
@@ -135,6 +233,13 @@ async def chat_completions(
     model = request_data.model
     use_fake_streaming = is_fake_streaming_model(model)
     use_anti_truncation = is_anti_truncation_model(model)
+
+    # Codex 模型走 OpenAI 兼容上游转发
+    if is_codex_model(model):
+        base_model = get_base_model_name(get_base_model_from_feature_model(model))
+        request_data.model = base_model
+        raw_data["model"] = base_model
+        return await forward_codex_request(raw_data, ctx, model, start_time, key_manager, endpoint)
 
     # 获取基础模型名
     real_model = get_base_model_from_feature_model(model)

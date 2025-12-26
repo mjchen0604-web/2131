@@ -104,6 +104,10 @@ class StorageBackend(Protocol):
         """获取 API Key 调用日志"""
         ...
 
+    async def get_api_key_usage_summary(self, api_key: str) -> Dict[str, int]:
+        """获取 API Key 用量汇总"""
+        ...
+
 
 class StorageAdapter:
     """存储适配器，根据配置选择存储后端"""
@@ -263,6 +267,10 @@ class StorageAdapter:
     async def list_api_key_logs(self, api_key: str, limit: int = 200, offset: int = 0) -> List[Dict[str, Any]]:
         self._ensure_initialized()
         return await self._backend.list_api_key_logs(api_key, limit, offset)
+
+    async def get_api_key_usage_summary(self, api_key: str) -> Dict[str, int]:
+        self._ensure_initialized()
+        return await self._backend.get_api_key_usage_summary(api_key)
 
     # ============ 工具方法 ============
 

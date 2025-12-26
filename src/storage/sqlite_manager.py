@@ -55,6 +55,7 @@ class SQLiteManager:
             ("total_limit", "INTEGER DEFAULT 0"),
             ("used_count", "INTEGER DEFAULT 0"),
             ("concurrency_limit", "INTEGER DEFAULT 0"),
+            ("quota_usd", "REAL DEFAULT 0"),
             ("enabled", "INTEGER DEFAULT 1"),
             ("last_used", "REAL"),
             ("created_at", "REAL DEFAULT (unixepoch())"),
@@ -67,6 +68,7 @@ class SQLiteManager:
             ("prompt_tokens", "INTEGER DEFAULT 0"),
             ("completion_tokens", "INTEGER DEFAULT 0"),
             ("total_tokens", "INTEGER DEFAULT 0"),
+            ("cached_tokens", "INTEGER DEFAULT 0"),
             ("latency_ms", "REAL DEFAULT 0"),
             ("error", "TEXT"),
             ("created_at", "REAL DEFAULT (unixepoch())")
@@ -254,6 +256,7 @@ class SQLiteManager:
                 total_limit INTEGER DEFAULT 0,
                 used_count INTEGER DEFAULT 0,
                 concurrency_limit INTEGER DEFAULT 0,
+                quota_usd REAL DEFAULT 0,
                 enabled INTEGER DEFAULT 1,
                 last_used REAL,
                 created_at REAL DEFAULT (unixepoch()),
@@ -272,6 +275,7 @@ class SQLiteManager:
                 prompt_tokens INTEGER DEFAULT 0,
                 completion_tokens INTEGER DEFAULT 0,
                 total_tokens INTEGER DEFAULT 0,
+                cached_tokens INTEGER DEFAULT 0,
                 latency_ms REAL DEFAULT 0,
                 error TEXT,
                 created_at REAL DEFAULT (unixepoch())
@@ -950,8 +954,8 @@ class SQLiteManager:
                     """
                     INSERT INTO api_keys (
                         api_key, label, user_id, total_limit, used_count,
-                        concurrency_limit, enabled, last_used, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())
+                        concurrency_limit, quota_usd, enabled, last_used, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch())
                     """,
                     (
                         api_key,
@@ -960,6 +964,7 @@ class SQLiteManager:
                         int(record.get("total_limit") or 0),
                         int(record.get("used_count") or 0),
                         int(record.get("concurrency_limit") or 0),
+                        float(record.get("quota_usd") or 0),
                         1 if record.get("enabled", True) else 0,
                         None,
                     ),
@@ -977,7 +982,7 @@ class SQLiteManager:
                 async with db.execute(
                     """
                     SELECT api_key, label, user_id, total_limit, used_count,
-                           concurrency_limit, enabled, last_used, created_at, updated_at
+                           concurrency_limit, quota_usd, enabled, last_used, created_at, updated_at
                     FROM api_keys WHERE api_key = ?
                     """,
                     (api_key,),
@@ -992,10 +997,11 @@ class SQLiteManager:
                         "total_limit": row[3] or 0,
                         "used_count": row[4] or 0,
                         "concurrency_limit": row[5] or 0,
-                        "enabled": bool(row[6]),
-                        "last_used": row[7],
-                        "created_at": row[8],
-                        "updated_at": row[9],
+                        "quota_usd": float(row[6] or 0),
+                        "enabled": bool(row[7]),
+                        "last_used": row[8],
+                        "created_at": row[9],
+                        "updated_at": row[10],
                     }
         except Exception as e:
             log.error(f"Error getting api key {api_key}: {e}")
@@ -1008,7 +1014,7 @@ class SQLiteManager:
                 async with db.execute(
                     """
                     SELECT api_key, label, user_id, total_limit, used_count,
-                           concurrency_limit, enabled, last_used, created_at, updated_at
+                           concurrency_limit, quota_usd, enabled, last_used, created_at, updated_at
                     FROM api_keys
                     ORDER BY created_at DESC
                     """
@@ -1022,10 +1028,11 @@ class SQLiteManager:
                             "total_limit": row[3] or 0,
                             "used_count": row[4] or 0,
                             "concurrency_limit": row[5] or 0,
-                            "enabled": bool(row[6]),
-                            "last_used": row[7],
-                            "created_at": row[8],
-                            "updated_at": row[9],
+                            "quota_usd": float(row[6] or 0),
+                            "enabled": bool(row[7]),
+                            "last_used": row[8],
+                            "created_at": row[9],
+                            "updated_at": row[10],
                         }
                         for row in rows
                     ]
@@ -1040,10 +1047,12 @@ class SQLiteManager:
             values = []
 
             for key, value in updates.items():
-                if key in {"label", "user_id", "total_limit", "used_count", "concurrency_limit", "enabled"}:
+                if key in {"label", "user_id", "total_limit", "used_count", "concurrency_limit", "quota_usd", "enabled"}:
                     set_clauses.append(f"{key} = ?")
                     if key in {"total_limit", "used_count", "concurrency_limit"}:
                         values.append(int(value or 0))
+                    elif key == "quota_usd":
+                        values.append(float(value or 0))
                     elif key == "enabled":
                         values.append(1 if value else 0)
                     else:
@@ -1110,8 +1119,8 @@ class SQLiteManager:
                     """
                     INSERT INTO api_key_logs (
                         api_key, endpoint, model, status_code, prompt_tokens,
-                        completion_tokens, total_tokens, latency_ms, error, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        completion_tokens, total_tokens, cached_tokens, latency_ms, error, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         log_entry.get("api_key"),
@@ -1121,6 +1130,7 @@ class SQLiteManager:
                         int(log_entry.get("prompt_tokens") or 0),
                         int(log_entry.get("completion_tokens") or 0),
                         int(log_entry.get("total_tokens") or 0),
+                        int(log_entry.get("cached_tokens") or 0),
                         float(log_entry.get("latency_ms") or 0),
                         log_entry.get("error"),
                         float(log_entry.get("created_at") or time.time()),
@@ -1139,7 +1149,7 @@ class SQLiteManager:
                 async with db.execute(
                     """
                     SELECT api_key, endpoint, model, status_code, prompt_tokens,
-                           completion_tokens, total_tokens, latency_ms, error, created_at
+                           completion_tokens, total_tokens, cached_tokens, latency_ms, error, created_at
                     FROM api_key_logs
                     WHERE api_key = ?
                     ORDER BY created_at DESC
@@ -1157,15 +1167,43 @@ class SQLiteManager:
                             "prompt_tokens": row[4],
                             "completion_tokens": row[5],
                             "total_tokens": row[6],
-                            "latency_ms": row[7],
-                            "error": row[8],
-                            "created_at": row[9],
+                            "cached_tokens": row[7],
+                            "latency_ms": row[8],
+                            "error": row[9],
+                            "created_at": row[10],
                         }
                         for row in rows
                     ]
         except Exception as e:
             log.error(f"Error listing api key logs for {api_key}: {e}")
             return []
+
+    async def get_api_key_usage_summary(self, api_key: str) -> Dict[str, int]:
+        self._ensure_initialized()
+        try:
+            async with aiosqlite.connect(self._db_path) as db:
+                async with db.execute(
+                    """
+                    SELECT
+                        COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens,
+                        COALESCE(SUM(completion_tokens), 0) AS completion_tokens,
+                        COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                        COALESCE(SUM(cached_tokens), 0) AS cached_tokens
+                    FROM api_key_logs
+                    WHERE api_key = ?
+                    """,
+                    (api_key,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return {
+                        "prompt_tokens": int(row[0] or 0),
+                        "completion_tokens": int(row[1] or 0),
+                        "total_tokens": int(row[2] or 0),
+                        "cached_tokens": int(row[3] or 0),
+                    }
+        except Exception as e:
+            log.error(f"Error getting api key usage summary for {api_key}: {e}")
+            return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cached_tokens": 0}
 
     # ============ 模型级冷却管理 ============
 

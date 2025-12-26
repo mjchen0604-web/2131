@@ -311,6 +311,7 @@ class ApiKeyCreateRequest(BaseModel):
     user_id: Optional[str] = None
     total_limit: Optional[int] = 0
     concurrency_limit: Optional[int] = 0
+    quota_usd: Optional[float] = 0.0
     enabled: Optional[bool] = True
     api_key: Optional[str] = None
 
@@ -321,6 +322,7 @@ class ApiKeyUpdateRequest(BaseModel):
     total_limit: Optional[int] = None
     used_count: Optional[int] = None
     concurrency_limit: Optional[int] = None
+    quota_usd: Optional[float] = None
     enabled: Optional[bool] = None
 
 
@@ -333,6 +335,12 @@ class ApiKeyUsageResponse(BaseModel):
     remaining: Optional[int] = None
     concurrency_limit: int = 0
     enabled: bool = True
+    quota_usd: float = 0.0
+    usd_used: float = 0.0
+    remaining_usd: Optional[float] = None
+    price_input_per_m: float = 0.0
+    price_cached_input_per_m: float = 0.0
+    price_output_per_m: float = 0.0
 
 
 class ApiKeyLogEntry(BaseModel):
@@ -343,6 +351,7 @@ class ApiKeyLogEntry(BaseModel):
     prompt_tokens: Optional[int] = 0
     completion_tokens: Optional[int] = 0
     total_tokens: Optional[int] = 0
+    cached_tokens: Optional[int] = 0
     latency_ms: Optional[float] = 0
     error: Optional[str] = None
     created_at: Optional[float] = None

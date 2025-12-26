@@ -635,6 +635,7 @@ class MongoDBManager:
                 "total_limit": int(record.get("total_limit") or 0),
                 "used_count": int(record.get("used_count") or 0),
                 "concurrency_limit": int(record.get("concurrency_limit") or 0),
+                "quota_usd": float(record.get("quota_usd") or 0),
                 "enabled": bool(record.get("enabled", True)),
                 "last_used": None,
                 "created_at": time.time(),
@@ -660,6 +661,7 @@ class MongoDBManager:
                 "total_limit": doc.get("total_limit") or 0,
                 "used_count": doc.get("used_count") or 0,
                 "concurrency_limit": doc.get("concurrency_limit") or 0,
+                "quota_usd": float(doc.get("quota_usd") or 0),
                 "enabled": bool(doc.get("enabled", True)),
                 "last_used": doc.get("last_used"),
                 "created_at": doc.get("created_at"),
@@ -684,6 +686,7 @@ class MongoDBManager:
                         "total_limit": doc.get("total_limit") or 0,
                         "used_count": doc.get("used_count") or 0,
                         "concurrency_limit": doc.get("concurrency_limit") or 0,
+                        "quota_usd": float(doc.get("quota_usd") or 0),
                         "enabled": bool(doc.get("enabled", True)),
                         "last_used": doc.get("last_used"),
                         "created_at": doc.get("created_at"),
@@ -699,7 +702,7 @@ class MongoDBManager:
         self._ensure_initialized()
         try:
             api_keys_collection = self._db["api_keys"]
-            allowed = {"label", "user_id", "total_limit", "used_count", "concurrency_limit", "enabled"}
+            allowed = {"label", "user_id", "total_limit", "used_count", "concurrency_limit", "quota_usd", "enabled"}
             update_doc = {k: v for k, v in updates.items() if k in allowed}
             if "total_limit" in update_doc:
                 update_doc["total_limit"] = int(update_doc["total_limit"] or 0)
@@ -707,6 +710,8 @@ class MongoDBManager:
                 update_doc["used_count"] = int(update_doc["used_count"] or 0)
             if "concurrency_limit" in update_doc:
                 update_doc["concurrency_limit"] = int(update_doc["concurrency_limit"] or 0)
+            if "quota_usd" in update_doc:
+                update_doc["quota_usd"] = float(update_doc["quota_usd"] or 0)
             if "enabled" in update_doc:
                 update_doc["enabled"] = bool(update_doc["enabled"])
             update_doc["updated_at"] = time.time()
@@ -755,6 +760,7 @@ class MongoDBManager:
                 "prompt_tokens": int(log_entry.get("prompt_tokens") or 0),
                 "completion_tokens": int(log_entry.get("completion_tokens") or 0),
                 "total_tokens": int(log_entry.get("total_tokens") or 0),
+                "cached_tokens": int(log_entry.get("cached_tokens") or 0),
                 "latency_ms": float(log_entry.get("latency_ms") or 0),
                 "error": log_entry.get("error"),
                 "created_at": float(log_entry.get("created_at") or time.time()),
@@ -786,6 +792,7 @@ class MongoDBManager:
                         "prompt_tokens": doc.get("prompt_tokens"),
                         "completion_tokens": doc.get("completion_tokens"),
                         "total_tokens": doc.get("total_tokens"),
+                        "cached_tokens": doc.get("cached_tokens"),
                         "latency_ms": doc.get("latency_ms"),
                         "error": doc.get("error"),
                         "created_at": doc.get("created_at"),
@@ -795,6 +802,34 @@ class MongoDBManager:
         except Exception as e:
             log.error(f"Error listing api key logs for {api_key}: {e}")
             return []
+
+    async def get_api_key_usage_summary(self, api_key: str) -> Dict[str, int]:
+        self._ensure_initialized()
+        try:
+            api_key_logs_collection = self._db["api_key_logs"]
+            pipeline = [
+                {"$match": {"api_key": api_key}},
+                {"$group": {
+                    "_id": None,
+                    "prompt_tokens": {"$sum": "$prompt_tokens"},
+                    "completion_tokens": {"$sum": "$completion_tokens"},
+                    "total_tokens": {"$sum": "$total_tokens"},
+                    "cached_tokens": {"$sum": "$cached_tokens"},
+                }},
+            ]
+            results = await api_key_logs_collection.aggregate(pipeline).to_list(length=1)
+            if not results:
+                return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cached_tokens": 0}
+            row = results[0]
+            return {
+                "prompt_tokens": int(row.get("prompt_tokens") or 0),
+                "completion_tokens": int(row.get("completion_tokens") or 0),
+                "total_tokens": int(row.get("total_tokens") or 0),
+                "cached_tokens": int(row.get("cached_tokens") or 0),
+            }
+        except Exception as e:
+            log.error(f"Error getting api key usage summary for {api_key}: {e}")
+            return {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "cached_tokens": 0}
 
     # ============ 模型级冷却管理 ============
 

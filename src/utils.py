@@ -73,6 +73,15 @@ BASE_MODELS = [
     "gemini-3-flash-preview"
 ]
 
+# Codex 模型（OpenAI 兼容转发）
+CODEX_MODELS = [
+    "gpt-5-codex",
+    "gpt-5.1-codex",
+    "gpt-5.1-codex-max",
+    "gpt-5.1-codex-mini",
+    "gpt-5.2-codex",
+]
+
 
 # ====================== Model Helper Functions ======================
 
@@ -143,6 +152,13 @@ def is_anti_truncation_model(model_name: str) -> bool:
     return model_name.startswith("流式抗截断/")
 
 
+def is_codex_model(model_name: str) -> bool:
+    """Check if model should be routed to Codex upstream."""
+    base_model = get_base_model_from_feature_model(model_name)
+    base_model = get_base_model_name(base_model)
+    return "codex" in base_model.lower()
+
+
 def get_base_model_from_feature_model(model_name: str) -> str:
     """Get base model name from feature model name."""
     # Remove feature prefixes
@@ -162,7 +178,7 @@ def get_available_models(router_type: str = "openai") -> List[str]:
     Returns:
         List of model names with feature prefixes
     """
-    models = []
+    models: List[str] = []
 
     for base_model in BASE_MODELS:
         # 基础模型
@@ -196,6 +212,10 @@ def get_available_models(router_type: str = "openai") -> List[str]:
             models.append(f"{base_model}{combined_suffix}")
             models.append(f"假流式/{base_model}{combined_suffix}")
             models.append(f"流式抗截断/{base_model}{combined_suffix}")
+
+    # OpenAI 路由额外暴露 Codex 模型
+    if router_type == "openai":
+        models.extend(CODEX_MODELS)
 
     return models
 

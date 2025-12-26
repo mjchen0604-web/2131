@@ -419,6 +419,7 @@ def _serialize_api_key_record(record: dict) -> dict:
         "used_count": used_count,
         "remaining": remaining,
         "concurrency_limit": int(record.get("concurrency_limit") or 0),
+        "quota_usd": float(record.get("quota_usd") or 0.0),
         "enabled": bool(record.get("enabled", True)),
         "created_at": record.get("created_at"),
     }
@@ -443,7 +444,36 @@ async def portal_usage(ctx: ApiKeyContext = Depends(authenticate_portal)):
     key_manager = await get_api_key_manager()
     record = await key_manager.get_api_key(ctx.api_key)
     if record:
-        return JSONResponse(content=_serialize_api_key_record(record))
+        storage = await get_storage_adapter()
+        usage_summary = await storage.get_api_key_usage_summary(ctx.api_key)
+        prompt_tokens = int(usage_summary.get("prompt_tokens") or 0)
+        completion_tokens = int(usage_summary.get("completion_tokens") or 0)
+        cached_tokens = int(usage_summary.get("cached_tokens") or 0)
+
+        price_input_per_m = await config.get_price_input_per_m()
+        price_cached_input_per_m = await config.get_price_cached_input_per_m()
+        price_output_per_m = await config.get_price_output_per_m()
+
+        non_cached_input = max(prompt_tokens - cached_tokens, 0)
+        usd_used = (
+            (non_cached_input / 1_000_000) * price_input_per_m
+            + (cached_tokens / 1_000_000) * price_cached_input_per_m
+            + (completion_tokens / 1_000_000) * price_output_per_m
+        )
+        quota_usd = float(record.get("quota_usd") or 0.0)
+        remaining_usd = max(quota_usd - usd_used, 0.0) if quota_usd > 0 else None
+
+        response_payload = _serialize_api_key_record(record)
+        response_payload.update(
+            {
+                "usd_used": round(usd_used, 6),
+                "remaining_usd": None if remaining_usd is None else round(remaining_usd, 6),
+                "price_input_per_m": price_input_per_m,
+                "price_cached_input_per_m": price_cached_input_per_m,
+                "price_output_per_m": price_output_per_m,
+            }
+        )
+        return JSONResponse(content=response_payload)
 
     return JSONResponse(
         content={
@@ -490,6 +520,7 @@ async def create_api_key(
         user_id=request.user_id,
         total_limit=request.total_limit or 0,
         concurrency_limit=request.concurrency_limit or 0,
+        quota_usd=float(request.quota_usd or 0.0),
         enabled=True if request.enabled is None else bool(request.enabled),
         api_key=request.api_key,
     )
@@ -514,6 +545,8 @@ async def update_api_key(
         updates["used_count"] = int(request.used_count or 0)
     if request.concurrency_limit is not None:
         updates["concurrency_limit"] = int(request.concurrency_limit or 0)
+    if request.quota_usd is not None:
+        updates["quota_usd"] = float(request.quota_usd or 0.0)
     if request.enabled is not None:
         updates["enabled"] = bool(request.enabled)
 
@@ -565,6 +598,7 @@ def get_env_locked_keys() -> set:
         "GOOGLEAPIS_PROXY_URL": "googleapis_proxy_url",
         "RESOURCE_MANAGER_API_URL": "resource_manager_api_url",
         "SERVICE_USAGE_API_URL": "service_usage_api_url",
+        "ANTIGRAVITY_API_URL": "antigravity_api_url",
         "AUTO_BAN": "auto_ban_enabled",
         "RETRY_429_MAX_RETRIES": "retry_429_max_retries",
         "RETRY_429_ENABLED": "retry_429_enabled",
@@ -577,6 +611,15 @@ def get_env_locked_keys() -> set:
         "API_PASSWORD": "api_password",
         "PANEL_PASSWORD": "panel_password",
         "PASSWORD": "password",
+        "GOOGLE_CLIENT_ID": "google_client_id",
+        "GOOGLE_CLIENT_SECRET": "google_client_secret",
+        "ANTIGRAVITY_CLIENT_ID": "antigravity_client_id",
+        "ANTIGRAVITY_CLIENT_SECRET": "antigravity_client_secret",
+        "CODEX_BASE_URL": "codex_base_url",
+        "CODEX_API_KEY": "codex_api_key",
+        "PRICE_INPUT_PER_M": "price_input_per_m",
+        "PRICE_CACHED_INPUT_PER_M": "price_cached_input_per_m",
+        "PRICE_OUTPUT_PER_M": "price_output_per_m",
     }
 
     for env_key, config_key in env_mappings.items():
@@ -1366,6 +1409,17 @@ async def get_config(token: str = Depends(verify_panel_token)):
         # 思维链返回配置
         current_config["return_thoughts_to_frontend"] = await config.get_return_thoughts_to_frontend()
 
+        # OAuth / Codex / 价格配置
+        current_config["google_client_id"] = await config.get_google_client_id()
+        current_config["google_client_secret"] = await config.get_google_client_secret()
+        current_config["antigravity_client_id"] = await config.get_antigravity_client_id()
+        current_config["antigravity_client_secret"] = await config.get_antigravity_client_secret()
+        current_config["codex_base_url"] = await config.get_codex_base_url()
+        current_config["codex_api_key"] = await config.get_codex_api_key()
+        current_config["price_input_per_m"] = await config.get_price_input_per_m()
+        current_config["price_cached_input_per_m"] = await config.get_price_cached_input_per_m()
+        current_config["price_output_per_m"] = await config.get_price_output_per_m()
+
         # 服务器配置
         current_config["host"] = await config.get_server_host()
         current_config["port"] = await config.get_server_port()
@@ -1440,6 +1494,16 @@ async def save_config(request: ConfigSaveRequest, token: str = Depends(verify_pa
         if "return_thoughts_to_frontend" in new_config:
             if not isinstance(new_config["return_thoughts_to_frontend"], bool):
                 raise HTTPException(status_code=400, detail="思维链返回开关必须是布尔值")
+
+        # 价格配置验证
+        for key in ("price_input_per_m", "price_cached_input_per_m", "price_output_per_m"):
+            if key in new_config:
+                try:
+                    price = float(new_config[key])
+                    if price < 0:
+                        raise HTTPException(status_code=400, detail=f"{key} 必须是非负数字")
+                except (ValueError, TypeError):
+                    raise HTTPException(status_code=400, detail=f"{key} 必须是有效数字")
 
         # 验证服务器配置
         if "host" in new_config:
@@ -2042,4 +2106,3 @@ async def get_antigravity_credential_quota(filename: str, token: str = Depends(v
     except Exception as e:
         log.error(f"获取Antigravity凭证额度失败 {filename}: {e}")
         raise HTTPException(status_code=500, detail=f"获取额度失败: {str(e)}")
-

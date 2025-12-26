@@ -13,8 +13,17 @@ from datetime import timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
+from fastapi import HTTPException
 
-from config import get_config_value, get_antigravity_api_url, get_code_assist_endpoint
+from config import (
+    get_config_value,
+    get_antigravity_api_url,
+    get_code_assist_endpoint,
+    get_google_client_id,
+    get_google_client_secret,
+    get_antigravity_client_id,
+    get_antigravity_client_secret,
+)
 from log import log
 
 from .google_oauth_api import (
@@ -27,13 +36,9 @@ from .google_oauth_api import (
 )
 from .storage_adapter import get_storage_adapter
 from .utils import (
-    ANTIGRAVITY_CLIENT_ID,
-    ANTIGRAVITY_CLIENT_SECRET,
     ANTIGRAVITY_SCOPES,
     ANTIGRAVITY_USER_AGENT,
     CALLBACK_HOST,
-    CLIENT_ID,
-    CLIENT_SECRET,
     SCOPES,
     STANDARD_USER_AGENT,
     TOKEN_URL,
@@ -45,28 +50,23 @@ async def get_callback_port():
     return int(await get_config_value("oauth_callback_port", "11451", "OAUTH_CALLBACK_PORT"))
 
 
-def _prepare_credentials_data(credentials: Credentials, project_id: str, is_antigravity: bool = False) -> Dict[str, Any]:
+def _prepare_credentials_data(
+    credentials: Credentials,
+    project_id: str,
+    client_id: str,
+    client_secret: str,
+    scopes: List[str],
+) -> Dict[str, Any]:
     """准备凭证数据字典（统一函数）"""
-    if is_antigravity:
-        creds_data = {
-            "client_id": ANTIGRAVITY_CLIENT_ID,
-            "client_secret": ANTIGRAVITY_CLIENT_SECRET,
-            "token": credentials.access_token,
-            "refresh_token": credentials.refresh_token,
-            "scopes": ANTIGRAVITY_SCOPES,
-            "token_uri": TOKEN_URL,
-            "project_id": project_id,
-        }
-    else:
-        creds_data = {
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
-            "token": credentials.access_token,
-            "refresh_token": credentials.refresh_token,
-            "scopes": SCOPES,
-            "token_uri": TOKEN_URL,
-            "project_id": project_id,
-        }
+    creds_data = {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "token": credentials.access_token,
+        "refresh_token": credentials.refresh_token,
+        "scopes": scopes,
+        "token_uri": TOKEN_URL,
+        "project_id": project_id,
+    }
 
     if credentials.expires_at:
         if credentials.expires_at.tzinfo is None:
@@ -96,6 +96,35 @@ def _cleanup_auth_flow_server(state: str):
         except Exception as e:
             log.debug(f"关闭服务器时出错: {e}")
         del auth_flows[state]
+
+
+async def _get_oauth_client_config(use_antigravity: bool) -> tuple[str, str, List[str]]:
+    """获取 OAuth client_id/client_secret 与 scopes"""
+    if use_antigravity:
+        client_id = await get_antigravity_client_id()
+        client_secret = await get_antigravity_client_secret()
+        scopes = ANTIGRAVITY_SCOPES
+    else:
+        client_id = await get_google_client_id()
+        client_secret = await get_google_client_secret()
+        scopes = SCOPES
+
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=400, detail="OAuth client_id/client_secret 未配置")
+
+    return client_id, client_secret, scopes
+
+
+def _get_flow_client_config(flow_data: Dict[str, Any], use_antigravity: bool) -> tuple[str, str, List[str]]:
+    """从认证流程中获取 client_id/client_secret/scopes"""
+    client_id = flow_data.get("client_id") or ""
+    client_secret = flow_data.get("client_secret") or ""
+    scopes = flow_data.get("scopes") or (ANTIGRAVITY_SCOPES if use_antigravity else SCOPES)
+
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=400, detail="OAuth client_id/client_secret 未配置")
+
+    return client_id, client_secret, scopes
 
 
 class _OAuthLibPatcher:
@@ -267,14 +296,10 @@ async def create_auth_url(
 
         # 创建OAuth流程
         # 根据模式选择配置
-        if use_antigravity:
-            client_id = ANTIGRAVITY_CLIENT_ID
-            client_secret = ANTIGRAVITY_CLIENT_SECRET
-            scopes = ANTIGRAVITY_SCOPES
-        else:
-            client_id = CLIENT_ID
-            client_secret = CLIENT_SECRET
-            scopes = SCOPES
+        try:
+            client_id, client_secret, scopes = await _get_oauth_client_config(use_antigravity)
+        except HTTPException as exc:
+            return {"success": False, "error": str(exc.detail)}
 
         flow = Flow(
             client_id=client_id,
@@ -318,6 +343,9 @@ async def create_auth_url(
             "callback_url": callback_url,  # 存储完整回调URL
             "server": callback_server,  # 存储服务器实例
             "server_thread": server_thread,  # 存储服务器线程
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "scopes": scopes,
             "code": None,
             "completed": False,
             "created_at": time.time(),
@@ -501,11 +529,23 @@ async def complete_auth_flow(
                         "requires_manual_project_id": True,
                     }
 
+                client_id, client_secret, scopes = _get_flow_client_config(
+                    flow_data, flow_data.get("use_antigravity", False)
+                )
                 # 保存凭证
-                saved_filename = await save_credentials(credentials, project_id)
+                saved_filename = await save_credentials(
+                    credentials,
+                    project_id,
+                    is_antigravity=False,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    scopes=scopes,
+                )
 
                 # 准备返回的凭证数据
-                creds_data = _prepare_credentials_data(credentials, project_id, is_antigravity=False)
+                creds_data = _prepare_credentials_data(
+                    credentials, project_id, client_id, client_secret, scopes
+                )
 
                 # 清理使用过的流程
                 _cleanup_auth_flow_server(state)
@@ -673,6 +713,7 @@ async def asyncio_complete_auth_flow(
 
                 # 检查是否为antigravity模式
                 is_antigravity = flow_data.get("use_antigravity", False) or use_antigravity
+                client_id, client_secret, scopes = _get_flow_client_config(flow_data, is_antigravity)
                 if is_antigravity:
                     log.info("Antigravity模式：从API获取project_id...")
                     # 使用API获取project_id
@@ -690,10 +731,19 @@ async def asyncio_complete_auth_flow(
                         log.info(f"生成的随机project_id: {project_id}")
 
                     # 保存antigravity凭证
-                    saved_filename = await save_credentials(credentials, project_id, is_antigravity=True)
+                    saved_filename = await save_credentials(
+                        credentials,
+                        project_id,
+                        is_antigravity=True,
+                        client_id=client_id,
+                        client_secret=client_secret,
+                        scopes=scopes,
+                    )
 
                     # 准备返回的凭证数据
-                    creds_data = _prepare_credentials_data(credentials, project_id, is_antigravity=True)
+                    creds_data = _prepare_credentials_data(
+                        credentials, project_id, client_id, client_secret, scopes
+                    )
 
                     # 清理使用过的流程
                     _cleanup_auth_flow_server(state)
@@ -785,10 +835,19 @@ async def asyncio_complete_auth_flow(
                     }
 
                 # 保存凭证
-                saved_filename = await save_credentials(credentials, project_id)
+                saved_filename = await save_credentials(
+                    credentials,
+                    project_id,
+                    is_antigravity=False,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    scopes=scopes,
+                )
 
                 # 准备返回的凭证数据
-                creds_data = _prepare_credentials_data(credentials, project_id, is_antigravity=False)
+                creds_data = _prepare_credentials_data(
+                    credentials, project_id, client_id, client_secret, scopes
+                )
 
                 # 清理使用过的流程
                 _cleanup_auth_flow_server(state)
@@ -851,6 +910,7 @@ async def complete_auth_flow_from_callback_url(
 
             # 检查是否为antigravity模式
             is_antigravity = flow_data.get("use_antigravity", False) or use_antigravity
+            client_id, client_secret, scopes = _get_flow_client_config(flow_data, is_antigravity)
             if is_antigravity:
                 log.info("Antigravity模式（从回调URL）：从API获取project_id...")
                 # 使用API获取project_id
@@ -868,10 +928,19 @@ async def complete_auth_flow_from_callback_url(
                     log.info(f"生成的随机project_id: {project_id}")
 
                 # 保存antigravity凭证
-                saved_filename = await save_credentials(credentials, project_id, is_antigravity=True)
+                saved_filename = await save_credentials(
+                    credentials,
+                    project_id,
+                    is_antigravity=True,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    scopes=scopes,
+                )
 
                 # 准备返回的凭证数据
-                creds_data = _prepare_credentials_data(credentials, project_id, is_antigravity=True)
+                creds_data = _prepare_credentials_data(
+                    credentials, project_id, client_id, client_secret, scopes
+                )
 
                 # 清理使用过的流程
                 _cleanup_auth_flow_server(state)
@@ -948,10 +1017,19 @@ async def complete_auth_flow_from_callback_url(
                     log.warning(f"启用API服务失败: {e}")
 
             # 保存凭证
-            saved_filename = await save_credentials(credentials, detected_project_id)
+            saved_filename = await save_credentials(
+                credentials,
+                detected_project_id,
+                is_antigravity=False,
+                client_id=client_id,
+                client_secret=client_secret,
+                scopes=scopes,
+            )
 
             # 准备返回的凭证数据
-            creds_data = _prepare_credentials_data(credentials, detected_project_id, is_antigravity=False)
+            creds_data = _prepare_credentials_data(
+                credentials, detected_project_id, client_id, client_secret, scopes
+            )
 
             # 清理使用过的流程
             _cleanup_auth_flow_server(state)
@@ -973,7 +1051,14 @@ async def complete_auth_flow_from_callback_url(
         return {"success": False, "error": str(e)}
 
 
-async def save_credentials(creds: Credentials, project_id: str, is_antigravity: bool = False) -> str:
+async def save_credentials(
+    creds: Credentials,
+    project_id: str,
+    is_antigravity: bool = False,
+    client_id: str = "",
+    client_secret: str = "",
+    scopes: Optional[List[str]] = None,
+) -> str:
     """通过统一存储系统保存凭证"""
     # 生成文件名（使用project_id和时间戳）
     timestamp = int(time.time())
@@ -985,7 +1070,13 @@ async def save_credentials(creds: Credentials, project_id: str, is_antigravity: 
         filename = f"{project_id}-{timestamp}.json"
 
     # 准备凭证数据
-    creds_data = _prepare_credentials_data(creds, project_id, is_antigravity)
+    creds_data = _prepare_credentials_data(
+        creds,
+        project_id,
+        client_id,
+        client_secret,
+        scopes or [],
+    )
 
     # 通过存储适配器保存
     storage_adapter = await get_storage_adapter()

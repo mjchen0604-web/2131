@@ -255,6 +255,56 @@ async def get_credentials_dir() -> str:
     return str(await get_config_value("credentials_dir", "./creds", "CREDENTIALS_DIR"))
 
 
+# OAuth Client 配置（存储优先，其次环境变量）
+async def get_google_client_id() -> str:
+    return str(await get_config_value("google_client_id", "", "GOOGLE_CLIENT_ID"))
+
+
+async def get_google_client_secret() -> str:
+    return str(await get_config_value("google_client_secret", "", "GOOGLE_CLIENT_SECRET"))
+
+
+async def get_antigravity_client_id() -> str:
+    return str(await get_config_value("antigravity_client_id", "", "ANTIGRAVITY_CLIENT_ID"))
+
+
+async def get_antigravity_client_secret() -> str:
+    return str(await get_config_value("antigravity_client_secret", "", "ANTIGRAVITY_CLIENT_SECRET"))
+
+
+# 价格配置（USD/1M tokens）
+async def get_price_input_per_m() -> float:
+    try:
+        return float(await get_config_value("price_input_per_m", 0.0, "PRICE_INPUT_PER_M") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+async def get_price_cached_input_per_m() -> float:
+    try:
+        return float(
+            await get_config_value("price_cached_input_per_m", 0.0, "PRICE_CACHED_INPUT_PER_M") or 0.0
+        )
+    except (TypeError, ValueError):
+        return 0.0
+
+
+async def get_price_output_per_m() -> float:
+    try:
+        return float(await get_config_value("price_output_per_m", 0.0, "PRICE_OUTPUT_PER_M") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# Codex 转发配置
+async def get_codex_base_url() -> str:
+    return str(await get_config_value("codex_base_url", "", "CODEX_BASE_URL"))
+
+
+async def get_codex_api_key() -> str:
+    return str(await get_config_value("codex_api_key", "", "CODEX_API_KEY"))
+
+
 async def get_code_assist_endpoint() -> str:
     """
     Get Code Assist endpoint setting.

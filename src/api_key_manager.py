@@ -23,6 +23,7 @@ class ApiKeyContext:
     total_limit: int = 0
     used_count: int = 0
     concurrency_limit: int = 0
+    quota_usd: float = 0.0
     enabled: bool = True
     is_master: bool = False
 
@@ -70,6 +71,7 @@ class APIKeyManager:
         user_id: Optional[str] = None,
         total_limit: int = 0,
         concurrency_limit: int = 0,
+        quota_usd: float = 0.0,
         enabled: bool = True,
         api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -84,6 +86,7 @@ class APIKeyManager:
             "total_limit": int(total_limit or 0),
             "used_count": 0,
             "concurrency_limit": int(concurrency_limit or 0),
+            "quota_usd": float(quota_usd or 0.0),
             "enabled": bool(enabled),
         }
 
@@ -126,6 +129,7 @@ class APIKeyManager:
             total_limit=total_limit,
             used_count=used_count,
             concurrency_limit=int(record.get("concurrency_limit") or 0),
+            quota_usd=float(record.get("quota_usd") or 0.0),
             enabled=bool(record.get("enabled", True)),
             is_master=False,
         )
@@ -171,6 +175,13 @@ class APIKeyManager:
 
         try:
             await self._storage.increment_api_key_usage(ctx.api_key, 1)
+            cached_tokens = 0
+            if usage:
+                cached_tokens = int(
+                    usage.get("cached_tokens")
+                    or ((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+                    or ((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
+                )
             log_entry = {
                 "api_key": ctx.api_key,
                 "endpoint": endpoint,
@@ -179,6 +190,7 @@ class APIKeyManager:
                 "prompt_tokens": int((usage or {}).get("prompt_tokens") or 0),
                 "completion_tokens": int((usage or {}).get("completion_tokens") or 0),
                 "total_tokens": int((usage or {}).get("total_tokens") or 0),
+                "cached_tokens": cached_tokens,
                 "latency_ms": float(latency_ms),
                 "error": error,
                 "created_at": time.time(),

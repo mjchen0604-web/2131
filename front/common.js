@@ -2149,6 +2149,15 @@ function populateConfigForm() {
     setConfigField('resourceManagerApiUrl', c.resource_manager_api_url || '');
     setConfigField('serviceUsageApiUrl', c.service_usage_api_url || '');
     setConfigField('antigravityApiUrl', c.antigravity_api_url || '');
+    setConfigField('googleClientId', c.google_client_id || '');
+    setConfigField('googleClientSecret', c.google_client_secret || '');
+    setConfigField('antigravityClientId', c.antigravity_client_id || '');
+    setConfigField('antigravityClientSecret', c.antigravity_client_secret || '');
+    setConfigField('codexBaseUrl', c.codex_base_url || '');
+    setConfigField('codexApiKey', c.codex_api_key || '');
+    setConfigField('priceInputPerM', c.price_input_per_m ?? 0);
+    setConfigField('priceCachedInputPerM', c.price_cached_input_per_m ?? 0);
+    setConfigField('priceOutputPerM', c.price_output_per_m ?? 0);
 
     document.getElementById('autoBanEnabled').checked = Boolean(c.auto_ban_enabled);
     setConfigField('autoBanErrorCodes', (c.auto_ban_error_codes || []).join(','));
@@ -2200,6 +2209,15 @@ async function saveConfig() {
             resource_manager_api_url: getValue('resourceManagerApiUrl'),
             service_usage_api_url: getValue('serviceUsageApiUrl'),
             antigravity_api_url: getValue('antigravityApiUrl'),
+            google_client_id: getValue('googleClientId'),
+            google_client_secret: getValue('googleClientSecret'),
+            antigravity_client_id: getValue('antigravityClientId'),
+            antigravity_client_secret: getValue('antigravityClientSecret'),
+            codex_base_url: getValue('codexBaseUrl'),
+            codex_api_key: getValue('codexApiKey'),
+            price_input_per_m: getFloat('priceInputPerM', 0.0),
+            price_cached_input_per_m: getFloat('priceCachedInputPerM', 0.0),
+            price_output_per_m: getFloat('priceOutputPerM', 0.0),
             auto_ban_enabled: getChecked('autoBanEnabled'),
             auto_ban_error_codes: getValue('autoBanErrorCodes').split(',')
                 .map(c => parseInt(c.trim())).filter(c => !isNaN(c)),
@@ -2349,6 +2367,10 @@ function renderApiKeys() {
                     <input type="number" id="apiKeyTotal_${safeId}" min="0" value="${totalLimit || 0}" />
                 </div>
                 <div class="form-group api-key-field">
+                    <label>余额额度（US$）</label>
+                    <input type="number" id="apiKeyQuotaUsd_${safeId}" min="0" step="0.01" value="${item.quota_usd ?? 0}" />
+                </div>
+                <div class="form-group api-key-field">
                     <label>并发上限（0=无限）</label>
                     <input type="number" id="apiKeyConcurrency_${safeId}" min="0" value="${item.concurrency_limit || 0}" />
                 </div>
@@ -2386,14 +2408,19 @@ async function createApiKey() {
     const userId = document.getElementById('newApiKeyUserId')?.value.trim();
     const totalLimitValue = document.getElementById('newApiKeyTotalLimit')?.value;
     const concurrencyValue = document.getElementById('newApiKeyConcurrency')?.value;
+    const quotaUsdValue = document.getElementById('newApiKeyQuotaUsd')?.value;
     const enabled = document.getElementById('newApiKeyEnabled')?.checked ?? true;
     const manualKey = document.getElementById('newApiKeyManual')?.value.trim();
+
+    const quotaUsdParsed = quotaUsdValue === '' ? undefined : parseFloat(quotaUsdValue);
+    const quotaUsdSafe = Number.isNaN(quotaUsdParsed) ? undefined : quotaUsdParsed;
 
     const payload = {
         label: label || undefined,
         user_id: userId || undefined,
         total_limit: totalLimitValue === '' ? undefined : parseInt(totalLimitValue, 10),
         concurrency_limit: concurrencyValue === '' ? undefined : parseInt(concurrencyValue, 10),
+        quota_usd: quotaUsdSafe,
         enabled: enabled
     };
 
@@ -2412,6 +2439,7 @@ async function createApiKey() {
             document.getElementById('newApiKeyUserId').value = '';
             document.getElementById('newApiKeyTotalLimit').value = '';
             document.getElementById('newApiKeyConcurrency').value = '';
+            document.getElementById('newApiKeyQuotaUsd').value = '';
             document.getElementById('newApiKeyManual').value = '';
             document.getElementById('newApiKeyEnabled').checked = true;
             await loadApiKeys();
@@ -2429,13 +2457,18 @@ async function saveApiKey(apiKey) {
     const userId = document.getElementById(`apiKeyUser_${safeId}`)?.value.trim();
     const totalLimitValue = document.getElementById(`apiKeyTotal_${safeId}`)?.value;
     const concurrencyValue = document.getElementById(`apiKeyConcurrency_${safeId}`)?.value;
+    const quotaUsdValue = document.getElementById(`apiKeyQuotaUsd_${safeId}`)?.value;
     const enabled = document.getElementById(`apiKeyEnabled_${safeId}`)?.checked ?? true;
+
+    const quotaUsdParsed = quotaUsdValue === '' ? undefined : parseFloat(quotaUsdValue);
+    const quotaUsdSafe = Number.isNaN(quotaUsdParsed) ? undefined : quotaUsdParsed;
 
     const payload = {
         label: label || undefined,
         user_id: userId || undefined,
         total_limit: totalLimitValue === '' ? undefined : parseInt(totalLimitValue, 10),
         concurrency_limit: concurrencyValue === '' ? undefined : parseInt(concurrencyValue, 10),
+        quota_usd: quotaUsdSafe,
         enabled: enabled
     };
 

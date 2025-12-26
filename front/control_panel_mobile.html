@@ -1529,6 +1529,67 @@
                         </div>
 
                         <div class="card">
+                            <h4 style="margin-top: 0; margin-bottom: 15px;">OAuth / 凭证配置</h4>
+
+                            <div class="form-group">
+                                <label for="googleClientId">Google Client ID:</label>
+                                <input type="text" id="googleClientId" placeholder="留空则使用环境变量" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">Google OAuth 客户端 ID</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="googleClientSecret">Google Client Secret:</label>
+                                <input type="text" id="googleClientSecret" placeholder="留空则使用环境变量" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">Google OAuth 客户端密钥</small>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="antigravityClientId">Antigravity Client ID:</label>
+                                <input type="text" id="antigravityClientId" placeholder="留空则使用环境变量" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">Antigravity OAuth 客户端 ID</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="antigravityClientSecret">Antigravity Client Secret:</label>
+                                <input type="text" id="antigravityClientSecret" placeholder="留空则使用环境变量" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">Antigravity OAuth 客户端密钥</small>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h4 style="margin-top: 0; margin-bottom: 15px;">Codex 配置</h4>
+
+                            <div class="form-group">
+                                <label for="codexBaseUrl">Codex Base URL:</label>
+                                <input type="text" id="codexBaseUrl" placeholder="https://api.openai.com/v1" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">Codex 上游 Base URL</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="codexApiKey">Codex API Key:</label>
+                                <input type="text" id="codexApiKey" placeholder="sk-..." />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">Codex 上游 API Key</small>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <h4 style="margin-top: 0; margin-bottom: 15px;">计价配置（每 1M 令牌）</h4>
+
+                            <div class="form-group">
+                                <label for="priceInputPerM">输入价格（US$ / 1M）:</label>
+                                <input type="number" id="priceInputPerM" step="0.000001" placeholder="0" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">普通输入计价</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="priceCachedInputPerM">缓存输入价格（US$ / 1M）:</label>
+                                <input type="number" id="priceCachedInputPerM" step="0.000001" placeholder="0" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">缓存输入计价</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="priceOutputPerM">输出价格（US$ / 1M）:</label>
+                                <input type="number" id="priceOutputPerM" step="0.000001" placeholder="0" />
+                                <small style="display: block; color: #666; font-size: 12px; margin-top: 5px;">输出计价</small>
+                            </div>
+                        </div>
+
+                        <div class="card">
                             <h4 style="margin-top: 0; margin-bottom: 15px;">自动封禁配置</h4>
 
                             <div class="form-group">
@@ -1576,7 +1637,7 @@
                         </div>
 
 
-                        <div class="card">
+                        <div class="card" style="display: none;">
                             <h4 style="margin-top: 0; margin-bottom: 15px;">兼容性配置</h4>
 
                             <div class="form-group">

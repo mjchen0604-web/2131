@@ -1871,6 +1871,70 @@
                         </div>
 
                         <div class="config-group">
+                            <h4>OAuth / 凭证配置</h4>
+
+                            <div class="form-group">
+                                <label for="googleClientId">Google Client ID:</label>
+                                <input type="text" id="googleClientId" class="config-input" placeholder="留空则使用环境变量" />
+                                <small class="config-note">Google OAuth 客户端 ID（用于 GCLI 认证链接）</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="googleClientSecret">Google Client Secret:</label>
+                                <input type="text" id="googleClientSecret" class="config-input" placeholder="留空则使用环境变量" />
+                                <small class="config-note">Google OAuth 客户端密钥</small>
+                            </div>
+
+                            <div class="form-group">
+                                <label for="antigravityClientId">Antigravity Client ID:</label>
+                                <input type="text" id="antigravityClientId" class="config-input" placeholder="留空则使用环境变量" />
+                                <small class="config-note">Antigravity OAuth 客户端 ID</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="antigravityClientSecret">Antigravity Client Secret:</label>
+                                <input type="text" id="antigravityClientSecret" class="config-input" placeholder="留空则使用环境变量" />
+                                <small class="config-note">Antigravity OAuth 客户端密钥</small>
+                            </div>
+                        </div>
+
+                        <div class="config-group">
+                            <h4>Codex 配置</h4>
+
+                            <div class="form-group">
+                                <label for="codexBaseUrl">Codex Base URL:</label>
+                                <input type="text" id="codexBaseUrl" class="config-input" placeholder="https://api.openai.com/v1" />
+                                <small class="config-note">Codex 上游 OpenAI 兼容 Base URL</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="codexApiKey">Codex API Key:</label>
+                                <input type="text" id="codexApiKey" class="config-input" placeholder="sk-..." />
+                                <small class="config-note">Codex 上游 API Key（用于 OpenAI 兼容转发）</small>
+                            </div>
+                        </div>
+
+                        <div class="config-group">
+                            <h4>计价配置（每 1M 令牌）</h4>
+
+                            <div class="form-group">
+                                <label for="priceInputPerM">输入价格（US$ / 1M）:</label>
+                                <input type="number" id="priceInputPerM" class="config-input" step="0.000001"
+                                    placeholder="0" />
+                                <small class="config-note">普通输入计价（不填或 0 表示不计费）</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="priceCachedInputPerM">缓存输入价格（US$ / 1M）:</label>
+                                <input type="number" id="priceCachedInputPerM" class="config-input" step="0.000001"
+                                    placeholder="0" />
+                                <small class="config-note">缓存输入计价（不填或 0 表示不计费）</small>
+                            </div>
+                            <div class="form-group">
+                                <label for="priceOutputPerM">输出价格（US$ / 1M）:</label>
+                                <input type="number" id="priceOutputPerM" class="config-input" step="0.000001"
+                                    placeholder="0" />
+                                <small class="config-note">输出计价（不填或 0 表示不计费）</small>
+                            </div>
+                        </div>
+
+                        <div class="config-group">
                             <h4>自动封禁配置</h4>
 
                             <div class="form-group">
@@ -1915,7 +1979,7 @@
                         </div>
 
 
-                        <div class="config-group">
+                        <div class="config-group" style="display: none;">
                             <h4>兼容性配置</h4>
 
                             <div class="form-group">
@@ -2025,6 +2089,10 @@
                         <div class="form-group">
                             <label for="newApiKeyTotalLimit">总次数上限（0/空=无限）</label>
                             <input type="number" id="newApiKeyTotalLimit" min="0" placeholder="0" />
+                        </div>
+                        <div class="form-group">
+                            <label for="newApiKeyQuotaUsd">余额额度（US$，可选）</label>
+                            <input type="number" id="newApiKeyQuotaUsd" min="0" step="0.01" placeholder="0" />
                         </div>
                         <div class="form-group">
                             <label for="newApiKeyConcurrency">并发上限（可选）</label>
